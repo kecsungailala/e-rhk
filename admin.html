@@ -425,7 +425,7 @@
       <button class="btn" type="button" onclick="perbaikiRhk()">Perbaiki RHK kosong</button>
       <div id="iRhkHasil" style="margin-top:10px"></div></div>
     <div class="langkah"><h3><span class="no">5</span>Rapikan folder PDF per RHK</h3>
-      <p class="catatan" style="margin-bottom:10px">PDF baru otomatis masuk <b>LAPORAN RHK / NAMA / TAHUN / BULAN / RHK …</b> (sesuai tanggal kegiatan &amp; judul RHK). Tombol ini memindahkan PDF lama yang sudah disetujui ke susunan yang sama. Folder yang dibagikan ke member tidak berubah, jadi member tetap bisa membukanya.</p>
+      <p class="catatan" style="margin-bottom:10px">PDF baru otomatis masuk <b>LAPORAN RHK / NAMA / TAHUN / BULAN / RHK …</b> (sesuai tanggal kegiatan &amp; judul RHK). Tombol ini memindahkan PDF lama yang sudah disetujui ke susunan yang sama <b>dan memendekkan nama file-nya</b> (agar tidak gagal saat zip diekstrak di Windows). Folder yang dibagikan ke member tidak berubah, jadi member tetap bisa membukanya.</p>
       <button class="btn" type="button" onclick="rapikanFolderPdf()">Rapikan folder PDF</button>
       <div id="iFolderHasil" style="margin-top:10px"></div></div>
   </section>
@@ -966,7 +966,7 @@ async function drawLap(ctx,l,X){
       aksi: l => '<button class="btn garis kecil" onclick="lihat(\''+l.id+'\')">Lihat</button>'+(bolehUbah(l) ? '<button class="btn garis kecil" onclick="ubah(\''+l.id+'\')">Edit</button>' : '')+
         (l.status === 'Disetujui' ? linkPdf(l) : (bolehSetujui(l) ? '' : chipBos)+'<button class="btn garis kecil" onclick="pratinjau(\''+l.id+'\')">Cetak</button>')+
         (bolehUbah(l) ? '<button class="btn merah kecil" onclick="hapus([\''+l.id+'\'])">Hapus</button>' : ''),
-      massal: [['✓ Setujui terpilih', ids => setujui(ids), 'toska'], ['Hapus terpilih', ids => hapus(ids), 'merah']] });
+      massal: [['⬇ Download PDF', ids => unduhPdfTerpilih(ids), 'garis'], ['✓ Setujui terpilih', ids => setujui(ids), 'toska'], ['Hapus terpilih', ids => hapus(ids), 'merah']] });
   };
   ['rBulan','rRhk','rTgl','rMember','rStatus'].forEach(i => $(i).addEventListener('change', () => { A.hal.rekap = 0; MUAT.rekap(); }));
   $('rCari').addEventListener('input', () => { clearTimeout(tCari); tCari = setTimeout(() => { A.hal.rekap = 0; MUAT.rekap(); }, 400); });
@@ -1088,10 +1088,10 @@ async function drawLap(ctx,l,X){
       const manual = l.jenis === 'supervisi' || l.manual === 'Y' || !l.absensi.length || l.absensi.some(a => !a.kpmId);
       s += '<div class="g3"><div class="fg"><label>Kelompok</label><input id="eKel" value="'+esc(l.kelompok)+'"></div>'+
         '<div class="fg" style="grid-column:span 2"><label>Modul</label>'+htmlModul('eModul', l.modul)+'</div><input type="hidden" id="eSesi" value="'+esc(l.sesi)+'"></div>'+
-        '<div class="fg"><label>Materi</label><input id="eMateri" value="'+esc(l.materi)+'"></div>'+
+        '<div class="fg"><label>Materi / sesi</label>'+htmlMateri('eMateri', l.modul, l.materi)+'</div>'+
         '<div class="g2"><div class="fg"><label>Pemateri</label><input id="ePemateri" value="'+esc(l.pemateri)+'"></div><div class="fg"><label>Jabatan / instansi</label><input id="eJabatan" value="'+esc(l.jabatan)+'"></div></div>'+
         '<div class="fg"><label style="display:flex;justify-content:space-between;align-items:center">Rangkuman kegiatan <button class="btn garis kecil" type="button" onclick="rangkumOtomatis()">✨ Susun otomatis</button></label>'+
-          '<textarea id="eRangkuman" style="min-height:110px" placeholder="Kosong = disusun otomatis saat PDF dibuat">'+esc(l.rangkuman)+'</textarea></div>'+
+          '<textarea id="eRangkuman" style="min-height:110px" placeholder="Wajib diisi sebelum disetujui — ketik atau klik ✨ Susun otomatis">'+esc(l.rangkuman)+'</textarea></div>'+
         (l.jenis === 'supervisi' ? '<div class="fg"><label>Temuan lapangan &amp; tindak lanjut</label><textarea id="eTemuan" style="min-height:120px">'+esc(l.temuan)+'</textarea></div>' : '')+
         (l.jenis !== 'supervisi' ? '<label style="display:flex;gap:8px;align-items:center;margin-bottom:8px"><input type="checkbox" id="eManual"'+(manual?' checked':'')+(l.kpm.length?'':' disabled')+'> Jumlah peserta diisi manual (kelompok lainnya)</label>' : '')+
         '<div id="eJumlah" class="g4 '+(manual?'':'hidden')+'" style="margin-bottom:12px">'+['hadir','sakit','izin','alpa'].map(k => '<div><label>'+judulKata(k)+'</label><input type="number" min="0" id="eJ_'+k+'" value="'+esc(l[k]||0)+'"></div>').join('')+'</div>'+
@@ -1141,14 +1141,24 @@ async function drawLap(ctx,l,X){
         return '<tr data-kpm="'+k.id+'"><td>'+esc(k.nama)+'<div class="kec">'+esc(k.nik||'')+'</div></td><td><select>'+['Hadir','Sakit','Izin','Alpa'].map(s => '<option'+(s===a.status?' selected':'')+'>'+s+'</option>').join('')+'</select></td><td><input value="'+esc(a.keterangan||'')+'"></td></tr>'; }).join('')+'</tbody></table></div>';
   }
   // ---- modul: pilihan baku + "Lainnya (ketik sendiri)" ----
+  // Modul & sesi/materi P2K2 yang dikunci (cadangan bila data server belum termuat)
+  const MODUL_MATERI_P2K2 = [["Pengasuhan dan Pendidikan Anak", ["Sesi 1 Menjadi orang tua yang lebih baik", "Sesi 2 Memahami perilaku anak", "Sesi 3 Memahami cara anak usia dini belajar", "Sesi 4 Membantu anak sukses di sekolah"]], ["Pengelolaan Keuangan dan Perencanaan Usaha", ["Sesi 1 Mengelola keuangan keluarga", "Sesi 2 Cermat meminjam dan menabung", "Sesi 3 Perencanaan usaha", "Sesi 4 Memulai usaha"]], ["Kesehatan dan Gizi", ["Sesi 1 Pentingnya gizi dan layanan kesehatan ibu hamil", "Sesi 2 Pentingnya gizi untuk ibu menyusui dan balita", "Sesi 3 Menangani anak sakit dan menjaga kebersihan lingkungan"]], ["Perlindungan Anak", ["Sesi 1 Pentingnya perlindungan anak dan hak anak", "Sesi 2 Mencegah kekerasan dan perlakuan salah pada anak", "Sesi 3 Menghindari eksploitasi dan pekerja anak"]], ["Kesejahteraan Sosial", ["Sesi 1 Pentingnya kesejahteraan lanjut usia", "Sesi 2 Pelayanan bagi penyandang disabilitas berat"]], ["Pencegahan dan Penanganan Stunting", ["Sesi 1 Kebijakan dan permasalahan stunting", "Sesi 2 Gizi dan layanan untuk ibu hamil", "Sesi 3 Bayi baru lahir dan ibu menyusui", "Sesi 4 Stimulasi pada anak", "Sesi 5 Memanfaatkan bansos untuk memenuhi gizi"]]];
+  function daftarModulAdmin(){ return (A.init && A.init.materi && A.init.modul && A.init.modul.length) ? A.init.modul.map(m => [m, A.init.materi[m] || []]) : MODUL_MATERI_P2K2; }
+  // Modul & materi DIKUNCI: hanya pilihan baku; data lama yang berbeda tetap tampil sebagai "(data lama)"
   function htmlModul(id, nilai){
-    const baku = A.init.modul.indexOf(nilai) > -1, lain = !!nilai && !baku;
-    return '<select id="'+id+'"><option value="">Pilih modul</option>'+A.init.modul.map(m => '<option'+(m===nilai?' selected':'')+'>'+esc(m)+'</option>').join('')+
-      '<option value="__lain"'+(lain?' selected':'')+'>Lainnya (ketik sendiri)…</option></select>'+
-      '<input id="'+id+'L" class="'+(lain?'':'hidden')+'" style="margin-top:6px" placeholder="Ketik nama modul" value="'+(lain?esc(nilai):'')+'">';
+    const dm = daftarModulAdmin(), baku = dm.some(x => x[0] === nilai);
+    return '<select id="'+id+'"><option value="">Pilih modul</option>'+dm.map((x, i) => '<option value="'+esc(x[0])+'"'+(x[0]===nilai?' selected':'')+'>'+(i+1)+'. '+esc(x[0])+'</option>').join('')+
+      (nilai && !baku ? '<option value="'+esc(nilai)+'" selected>'+esc(nilai)+' (data lama)</option>' : '')+'</select>';
   }
-  function aturModulAdmin(id){ $(id).addEventListener('change', () => { $(id+'L').classList.toggle('hidden', $(id).value !== '__lain'); if ($(id).value === '__lain') $(id+'L').focus(); }); }
-  function nilaiModul(id){ const el = $(id); if (!el) return ''; return el.value === '__lain' ? $(id+'L').value.trim() : el.value; }
+  function opsiMateri(modul, nilai){
+    const x = daftarModulAdmin().find(y => y[0] === modul), list = x ? x[1] : [];
+    return '<option value="">'+(modul ? 'Pilih sesi / materi' : 'Pilih modul dulu')+'</option>'+list.map(m => '<option value="'+esc(m)+'"'+(m===nilai?' selected':'')+'>'+esc(m)+'</option>').join('')+
+      (nilai && list.indexOf(nilai) < 0 ? '<option value="'+esc(nilai)+'" selected>'+esc(nilai)+' (data lama)</option>' : '');
+  }
+  function htmlMateri(id, modul, nilai){ return '<select id="'+id+'">'+opsiMateri(modul, nilai)+'</select>'; }
+  const MATERI_DARI = { eModul:'eMateri', svModul:'svMateri' };
+  function aturModulAdmin(id){ $(id).addEventListener('change', () => { const m = $(MATERI_DARI[id]); if (m) m.innerHTML = opsiMateri($(id).value, ''); }); }
+  function nilaiModul(id){ const el = $(id); return el ? el.value : ''; }
   /** Rangkuman kegiatan otomatis — kalimat sama dengan tombol "Susun otomatis" Aplikasi 3. */
   function rangkumOtomatis(){
     const val = id => (($(id) || {}).value || '').trim();
@@ -1178,7 +1188,7 @@ async function drawLap(ctx,l,X){
     const cocok = A.init.template.filter(t => no && t.no === no);
     const lain = A.init.template.filter(t => cocok.indexOf(t) < 0 && (!cocok.length || t.id === pilih));
     const op = t => '<option value="'+t.id+'"'+(t.id===pilih?' selected':'')+'>'+esc(t.kode+' — '+t.nama)+'</option>';
-    $('eTpl').innerHTML = '<option value="">— Tanpa template —</option>'+cocok.map(op).join('')+
+    $('eTpl').innerHTML = '<option value="">— Pilih template (wajib sebelum disetujui) —</option>'+cocok.map(op).join('')+
       (lain.length ? '<optgroup label="'+(cocok.length ? 'Template sekarang (beda RHK)' : 'Belum ada template berkode RHK ini — semua template')+'">'+lain.map(op).join('')+'</optgroup>' : '');
     // laporan belum punya template & RHK ini hanya punya satu template → pilih otomatis (isi diisi bila masih kosong)
     if (otomatis && !pilih && cocok.length === 1){ $('eTpl').value = cocok[0].id; if (!$('eIsi').value.trim()) $('eIsi').value = cocok[0].isi; }
@@ -1270,6 +1280,14 @@ async function drawLap(ctx,l,X){
           scanId: A.ed.scan || '', hapusScan: !!($('eHapusScan') && $('eHapusScan').checked) });
       } else Object.assign(d, { tplId: v('eTpl'), keterangan: v('eKet'), isi: v('eIsi') });
     }
+    // syarat sebelum disetujui: RHK 1, 3–9 wajib template · RHK 2 (P2K2/supervisi) wajib rangkuman · modul & materi wajib dipilih
+    const salahE = t => { al.textContent = t; al.classList.remove('hidden'); al.scrollIntoView({ behavior:'smooth' }); };
+    if ($('eModul') && !d.modul) return salahE('Pilih modul.');
+    if ($('eMateri') && !d.materi) return salahE('Pilih sesi / materi.');
+    if (lalSetujui === true){
+      if ($('eRangkuman') && !String(d.rangkuman || '').trim()) return salahE('Rangkuman kegiatan wajib diisi sebelum disetujui — ketik atau klik ✨ Susun otomatis.');
+      if ($('eTpl') && !d.tplId) return salahE('Pilih template laporan dulu — laporan RHK 1, 3–9 tanpa template tidak bisa disetujui.');
+    }
     // sudah dipratinjau dan isian tidak berubah → langsung setujui dengan PDF yang tadi dilihat
     if (lalSetujui === true && A.prat && !A.prat.basi){ await setujuiPratinjau(); return; }
     const pratinjauSaja = lalSetujui === 'pratinjau';
@@ -1295,6 +1313,7 @@ async function drawLap(ctx,l,X){
     const d = x.d, peta = { tanggal:'eTgl', jamMulai:'eJ1', jamSelesai:'eJ2', kecamatan:'eKec', desa:'eDesa', tempat:'eTempat', rhk:'eRhk', keterangan:'eKet', isi:'eIsi',
       kelompok:'eKel', sesi:'eSesi', materi:'eMateri', pemateri:'ePemateri', jabatan:'eJabatan', rangkuman:'eRangkuman', temuan:'eTemuan', memberId:'eMember', namaLain:'eSvNama', nipLain:'eSvNip',
       hadir:'eJ_hadir', sakit:'eJ_sakit', izin:'eJ_izin', alpa:'eJ_alpa' };
+    if (d.modul !== undefined && $('eModul')){ $('eModul').value = d.modul; if ($('eMateri')) $('eMateri').innerHTML = opsiMateri(d.modul, d.materi || ''); }
     Object.keys(peta).forEach(k => { const e = $(peta[k]); if (e && d[k] !== undefined) e.value = d[k]; });
     if (d.jumlah) ['hadir','sakit','izin','alpa'].forEach(k => { if ($('eJ_'+k)) $('eJ_'+k).value = d.jumlah[k]; });
     if ($('eMember')) aturPendampingLuar();
@@ -1560,6 +1579,57 @@ async function drawLap(ctx,l,X){
     else toast(ids.length > 1 ? '✓ '+ids.length+' laporan disetujui, PDF masuk folder Drive member' : (buatUlang ? '✓ PDF dibuat ulang' : '✓ Disetujui — PDF masuk folder Drive member'));
     segarkanLatar();
   }
+  // ================= DOWNLOAD PDF TERPILIH (Rekap) =================
+  const CRC_TBL = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++){ let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+  function crc32(b){ let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = CRC_TBL[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+  /** ZIP sederhana (tanpa kompresi — PDF sudah terkompresi), nama file pendek & datar agar mudah diekstrak di Windows. */
+  function buatZip(files){
+    const enc = new TextEncoder(), bag = [], pusat = []; let off = 0;
+    const d = new Date(), tgl = ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate(), jam = (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1);
+    files.forEach(f => {
+      const nm = enc.encode(f.nama), crc = crc32(f.data), n = f.data.length;
+      const h = new DataView(new ArrayBuffer(30));
+      h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true); h.setUint16(8, 0, true); h.setUint16(10, jam, true); h.setUint16(12, tgl, true);
+      h.setUint32(14, crc, true); h.setUint32(18, n, true); h.setUint32(22, n, true); h.setUint16(26, nm.length, true); h.setUint16(28, 0, true);
+      bag.push(new Uint8Array(h.buffer), nm, f.data);
+      const c = new DataView(new ArrayBuffer(46));
+      c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true); c.setUint16(10, 0, true); c.setUint16(12, jam, true); c.setUint16(14, tgl, true);
+      c.setUint32(16, crc, true); c.setUint32(20, n, true); c.setUint32(24, n, true); c.setUint16(28, nm.length, true); c.setUint32(42, off, true);
+      pusat.push(new Uint8Array(c.buffer), nm);
+      off += 30 + nm.length + n;
+    });
+    const besarPusat = pusat.reduce((a, x) => a + x.length, 0), e = new DataView(new ArrayBuffer(22));
+    e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true); e.setUint32(12, besarPusat, true); e.setUint32(16, off, true);
+    return new Blob(bag.concat(pusat, [new Uint8Array(e.buffer)]), { type: 'application/zip' });
+  }
+  function namaPendekPdf(n){
+    let t = String(n || 'laporan').replace(/\.pdf$/i, '').replace(/[\\/:*?"<>|]+/g, '_').replace(/_?LAPORAN_/g, '_').replace(/_+/g, '_');
+    if (t.length > 70) t = t.slice(0, 70).replace(/_[^_]*$/, '');
+    return t;
+  }
+  function b64KeBytes(b){ const s = atob(b), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; }
+  async function unduhPdfTerpilih(ids){
+    ids = [...new Set(ids)]; if (!ids.length) return;
+    toast('⏳ Mengambil '+ids.length+' PDF di latar belakang…');
+    const files = [], dipakai = {}; let lewat = 0;
+    try{
+      for (let i = 0; i < ids.length; i += 5){
+        const r = await latar('Mengambil PDF '+Math.min(i + 5, ids.length)+' dari '+ids.length, () => api('adminAmbilPdf', ids.slice(i, i + 5)));
+        lewat += r.lewat.length;
+        r.pdf.forEach(p => {
+          let n = namaPendekPdf(p.nama), k = n, j = 2; while (dipakai[k]) k = n + '_' + (j++); dipakai[k] = 1;
+          files.push({ nama: k + '.pdf', data: b64KeBytes(p.b64) });
+        });
+      }
+    }catch(e){ toast('✗ Gagal mengambil PDF: '+pesanErr(e), true, 9000); return; }
+    if (!files.length){ toast('Belum ada PDF — hanya laporan berstatus Disetujui yang punya PDF.', true, 6000); return; }
+    const blob = files.length === 1 ? new Blob([files[0].data], { type: 'application/pdf' }) : buatZip(files);
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+    a.download = files.length === 1 ? files[0].nama : 'PDF-RHK_' + ($('rBulan').value || bulanIni()) + '_' + files.length + '-laporan.zip';
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    toast('✓ '+files.length+' PDF diunduh'+(lewat ? ' · '+lewat+' dilewati (belum disetujui)' : ''), false, 6000);
+    if (A.pilih.rekap) A.pilih.rekap.clear(); if (MUAT[A.view]) MUAT[A.view](true);
+  }
   /** Pratinjau / cetak PDF tanpa menyetujui. */
   async function pratinjau(id){
     const w = window.open('', '_blank');
@@ -1581,6 +1651,7 @@ async function drawLap(ctx,l,X){
       '<div class="g9-foto">'+list.map((l, i) => '<figure><img data-f="'+esc(l.foto[0] || '')+'" alt=""><figcaption><b>'+(i+1)+'.</b> '+esc(fmtTgl(l.tanggal))+(l.jamMulai ? ' · '+esc(l.jamMulai) : '')+
         '<div class="kec">'+esc((l.keterangan || '').slice(0, 60))+'</div>'+chipStatus(l)+
         '<div class="aksi" style="margin-top:4px"><button class="btn garis kecil" onclick="ubah(\''+l.id+'\')">Edit</button>'+(bolehUbah(l) ? '<button class="btn merah kecil" onclick="hapus([\''+l.id+'\'])">Hapus</button>' : '')+'</div></figcaption></figure>').join('')+'</div>'+
+      (!semua && !list.some(l => String(l.tplId || '').trim()) ? '<div class="alert kuning" style="margin:10px 0">⚠️ Template laporan RHK 9 belum dipilih — klik <b>Edit</b> salah satu laporan di atas, pilih template, simpan, lalu setujui.</div>' : '')+
       '<div class="tombol-bawah">'+(semua && g.pdf ? '<a class="btn garis" target="_blank" href="'+esc(g.pdf)+'">📄 Buka PDF</a><button class="btn garis" onclick="setujui([\''+esc(k)+'\'],true)">Buat ulang PDF</button>' :
         !kurang && bolehSetujui({ memberId: g.memberId, jenis: 'umum' }) ? '<button class="btn toska" onclick="setujui([\''+esc(k)+'\'])">✓ Setujui RHK 9 sebulan</button>' : '')+
         (!kurang ? '<button class="btn garis" onclick="pratinjau(\''+esc(k)+'\')">Pratinjau PDF</button>' : '')+'<button class="btn garis" onclick="tutupPanel()">Tutup</button></div>');
@@ -1652,7 +1723,7 @@ async function drawLap(ctx,l,X){
     $('svForm').innerHTML = '<div class="g3"><div class="fg"><label>Tanggal</label><input type="date" id="svTgl" value="'+v('tanggal')+'"></div><div class="fg"><label>Jam mulai</label><input type="time" id="svJ1" value="'+v('jamMulai')+'"></div><div class="fg"><label>Jam selesai</label><input type="time" id="svJ2" value="'+v('jamSelesai')+'"></div></div>'+
       '<div class="g3"><div class="fg"><label>Desa</label><input id="svDesa" value="'+esc(judulKata(s.desa||''))+'"></div><div class="fg"><label>Kelompok</label><input id="svKel" value="'+v('kelompok')+'"></div><div class="fg"><label>Tempat</label><input id="svTempat" value="'+v('tempat')+'"></div></div>'+
       '<div class="fg"><label>Modul</label>'+htmlModul('svModul', s.modul || '')+'</div><input type="hidden" id="svSesi" value="'+v('sesi')+'">'+
-      '<div class="fg"><label>Materi</label><input id="svMateri" value="'+v('materi')+'"></div>'+
+      '<div class="fg"><label>Materi / sesi</label>'+htmlMateri('svMateri', s.modul || '', s.materi || '')+'</div>'+
       '<div class="g2"><div class="fg"><label>Pemateri</label><input id="svPemateri" value="'+v('pemateri')+'"></div><div class="fg"><label>Jabatan / instansi</label><input id="svJabatan" value="'+v('jabatan', A.init.pengaturan.instansiPemateri)+'"></div></div>'+
       '<div class="g4" style="margin-bottom:12px">'+['hadir','sakit','izin','alpa'].map(k => '<div><label>'+judulKata(k)+'</label><input type="number" min="0" id="sv_'+k+'" value="'+v(k,'0')+'"></div>').join('')+'</div>'+
       '<div class="fg"><label style="display:flex;justify-content:space-between;align-items:center">Rangkuman kegiatan <button class="btn garis kecil" type="button" onclick="rangkumOtomatis()">✨ Susun otomatis</button></label><textarea id="svRangkuman" style="min-height:100px">'+v('rangkuman')+'</textarea></div>'+
@@ -1672,6 +1743,10 @@ async function drawLap(ctx,l,X){
       hadir: v('sv_hadir'), sakit: v('sv_sakit'), izin: v('sv_izin'), alpa: v('sv_alpa'), rangkuman: v('svRangkuman'), temuan: v('svTemuan'),
       fotoDariSumber: !!($('svFotoSumber') && $('svFotoSumber').checked) };
     if (d.memberId === '__lain') Object.assign(d, { namaLain: v('svNamaL'), nipLain: v('svNipL'), kecamatanLain: v('svKecL'), kecamatan: v('svKecL') });
+    const salahSv = t => { al.textContent = t; al.classList.remove('hidden'); al.scrollIntoView({ behavior:'smooth' }); };
+    if (!d.modul) return salahSv('Pilih modul.');
+    if (!d.materi) return salahSv('Pilih sesi / materi.');
+    if (A.super && !d.rangkuman.trim()) return salahSv('Rangkuman kegiatan wajib diisi sebelum disetujui — ketik atau klik ✨ Susun otomatis.');
     let r;
     try{
       r = await jalan('Menyimpan supervisi…', async () => {
@@ -2150,13 +2225,13 @@ async function drawLap(ctx,l,X){
     await segarkan();
   }
   async function rapikanFolderPdf(){
-    if (!confirm('Pindahkan semua PDF yang sudah disetujui ke folder per RHK?')) return;
-    let mulai = 0, jml = 0, gagal = 0, r;
+    if (!confirm('Pindahkan semua PDF yang sudah disetujui ke folder per RHK dan pendekkan nama file-nya?')) return;
+    let mulai = 0, jml = 0, gagal = 0, ganti = 0, r;
     loader(true, 'Merapikan folder PDF…');
     try{
       do {
         r = await api('adminRapikanFolderPdf', mulai);
-        jml += r.dipindah; gagal += r.gagal; mulai = r.berikut;
+        jml += r.dipindah; gagal += r.gagal; ganti += r.diganti || 0; mulai = r.berikut;
         $('loaderTeks').textContent = 'Merapikan folder PDF… '+mulai+' dari '+r.total;
       } while (!r.selesai);
     }catch(e){ loader(false); $('iFolderHasil').innerHTML = '<div class="alert merah">'+esc(pesanErr(e))+' — klik lagi untuk melanjutkan.</div>'; return; }

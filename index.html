@@ -797,7 +797,7 @@
         <div class="fg"><label for="fModul">MODUL *</label><select id="fModul"></select></div>
         <div class="fg hidden" id="fModulLainBox"><input id="fModulLain" maxlength="100" placeholder="Ketik nama modul"></div>
         <input type="hidden" id="fSesi">
-        <div class="fg"><label for="fMateri">MATERI / SESI</label><input id="fMateri" maxlength="200" placeholder="cth. Kesehatan dan gizi / Jamban sehat"></div>
+        <div class="fg"><label for="fMateri">MATERI / SESI *</label><select id="fMateri"><option value="">Pilih modul dulu</option></select></div>
         <div class="fg" id="fHadirBox"><label>DAFTAR HADIR KPM *</label>
           <div class="hadir-alat"><button type="button" class="btn putih kecil" onclick="semuaHadir()">✔ Semua hadir</button><button type="button" class="btn putih kecil" onclick="kpmBaruDariForm()">＋ KPM baru</button><span id="fHadirJml" class="catatan"></span></div>
           <div id="fHadir"></div></div>
@@ -1719,7 +1719,6 @@
       return '<option value="'+esc(r)+'">'+esc(r+ket)+'</option>';
     }).join('');
     // pilihan modul
-    $('fModul').innerHTML = '<option value="">Pilih modul</option>' + (S.init.modul || []).map(m => '<option>'+esc(m)+'</option>').join('') + '<option value="__lain">Lainnya (ketik sendiri)…</option>';
     aturModul('');
     // kecamatan
     const w = S.init.wilayah || {}, kecs = Object.keys(w).sort();
@@ -1737,7 +1736,7 @@
       $('fTempat').value = l.tempat;
       $('fKet').value = l.keterangan || ''; $('fIsi').value = l.isi || '';
       if (l.jenis === 'p2k2' || l.jenis === 'supervisi'){
-        aturModul(l.modul); $('fSesi').value = l.sesi || ''; $('fMateri').value = l.materi || '';
+        aturModul(l.modul, l.materi); $('fSesi').value = l.sesi || '';
         $('fPemateri').value = l.pemateri || ''; $('fJabatan').value = l.jabatan || ''; $('fRangkuman').value = l.rangkuman || '';
         $('fTemuan').value = l.temuan || '';
         (l.absensi || []).forEach(a => { S.hadir[a.kpmId] = { status:a.status, ket:a.keterangan }; });
@@ -1759,15 +1758,26 @@
   function editLap(id){ bukaForm(id); }
   $('fAutoSimpan').addEventListener('change', e => { try{ localStorage.setItem('erhk_autosimpan', e.target.checked ? '1' : '0'); }catch(x){} });
 
-  // modul: pilihan baku + "Lainnya (ketik sendiri)"
-  function aturModul(nilai){
-    const baku = (S.init.modul || []).indexOf(nilai) > -1;
-    $('fModul').value = !nilai ? '' : baku ? nilai : '__lain';
-    $('fModulLain').value = nilai && !baku ? nilai : '';
-    $('fModulLainBox').classList.toggle('hidden', $('fModul').value !== '__lain');
+  // Modul & sesi/materi P2K2 yang dikunci (cadangan bila data server belum termuat)
+  const MODUL_MATERI_P2K2 = [["Pengasuhan dan Pendidikan Anak", ["Sesi 1 Menjadi orang tua yang lebih baik", "Sesi 2 Memahami perilaku anak", "Sesi 3 Memahami cara anak usia dini belajar", "Sesi 4 Membantu anak sukses di sekolah"]], ["Pengelolaan Keuangan dan Perencanaan Usaha", ["Sesi 1 Mengelola keuangan keluarga", "Sesi 2 Cermat meminjam dan menabung", "Sesi 3 Perencanaan usaha", "Sesi 4 Memulai usaha"]], ["Kesehatan dan Gizi", ["Sesi 1 Pentingnya gizi dan layanan kesehatan ibu hamil", "Sesi 2 Pentingnya gizi untuk ibu menyusui dan balita", "Sesi 3 Menangani anak sakit dan menjaga kebersihan lingkungan"]], ["Perlindungan Anak", ["Sesi 1 Pentingnya perlindungan anak dan hak anak", "Sesi 2 Mencegah kekerasan dan perlakuan salah pada anak", "Sesi 3 Menghindari eksploitasi dan pekerja anak"]], ["Kesejahteraan Sosial", ["Sesi 1 Pentingnya kesejahteraan lanjut usia", "Sesi 2 Pelayanan bagi penyandang disabilitas berat"]], ["Pencegahan dan Penanganan Stunting", ["Sesi 1 Kebijakan dan permasalahan stunting", "Sesi 2 Gizi dan layanan untuk ibu hamil", "Sesi 3 Bayi baru lahir dan ibu menyusui", "Sesi 4 Stimulasi pada anak", "Sesi 5 Memanfaatkan bansos untuk memenuhi gizi"]]];
+  function daftarModul(){ return (S.init && S.init.materi && S.init.modul && S.init.modul.length) ? S.init.modul.map(m => [m, S.init.materi[m] || []]) : MODUL_MATERI_P2K2; }
+  // modul & materi DIKUNCI: hanya pilihan baku (data lama yang berbeda tetap tampil sebagai "data lama")
+  function aturModul(nilai, materi){
+    const dm = daftarModul(), baku = dm.some(x => x[0] === nilai);
+    $('fModul').innerHTML = '<option value="">Pilih modul</option>' + dm.map((x, i) => '<option value="'+esc(x[0])+'">'+(i+1)+'. '+esc(x[0])+'</option>').join('') +
+      (nilai && !baku ? '<option value="'+esc(nilai)+'">'+esc(nilai)+' (data lama)</option>' : '');
+    $('fModul').value = nilai || '';
+    $('fModulLain').value = ''; $('fModulLainBox').classList.add('hidden');
+    isiMateri(materi || '');
   }
-  function modulDipilih(){ return $('fModul').value === '__lain' ? $('fModulLain').value.trim() : $('fModul').value; }
-  $('fModul').addEventListener('change', () => { $('fModulLainBox').classList.toggle('hidden', $('fModul').value !== '__lain'); if ($('fModul').value === '__lain') $('fModulLain').focus(); });
+  function isiMateri(nilai){
+    const x = daftarModul().find(y => y[0] === $('fModul').value), list = x ? x[1] : [];
+    $('fMateri').innerHTML = '<option value="">'+($('fModul').value ? 'Pilih sesi / materi' : 'Pilih modul dulu')+'</option>' + list.map(m => '<option value="'+esc(m)+'">'+esc(m)+'</option>').join('') +
+      (nilai && list.indexOf(nilai) < 0 ? '<option value="'+esc(nilai)+'">'+esc(nilai)+' (data lama)</option>' : '');
+    $('fMateri').value = nilai || '';
+  }
+  function modulDipilih(){ return $('fModul').value; }
+  $('fModul').addEventListener('change', () => isiMateri(''));
 
   /** Tampilkan bagian sesuai RHK: umum (RHK 1, 3–9, ringkas seperti Aplikasi 1) atau RHK 2 (seperti Aplikasi 3). */
   function aturMode(pertahankanFoto){
@@ -1841,7 +1851,7 @@
     $('fTanggal').value = x.tanggal; $('fJamMulai').value = x.jamMulai || ''; $('fJamSelesai').value = x.jamSelesai || '';
     $('fGrupDesa').value = String(x.desa || '').toUpperCase(); $('fGrupKel').value = x.kelompok || ''; $('fGrupKec').value = x.kecamatan || '';
     $('fDesaLain').value = $('fGrupDesa').value; $('fKelLain').value = $('fGrupKel').value;
-    $('fTempat').value = x.tempat || ''; aturModul(x.modul || ''); $('fMateri').value = x.materi || ''; $('fSesi').value = x.sesi || '';
+    $('fTempat').value = x.tempat || ''; aturModul(x.modul || '', x.materi || ''); $('fSesi').value = x.sesi || '';
     $('fPemateri').value = x.pemateri || ''; $('fJabatan').value = x.jabatan || $('fJabatan').value;
     $('fJmlHadir').value = x.hadir || 0; $('fJmlSakit').value = x.sakit || 0; $('fJmlIzin').value = x.izin || 0; $('fJmlAlpa').value = x.alpa || 0;
     if (x.rangkuman && !$('fRangkuman').value.trim()) $('fRangkuman').value = x.rangkuman;
@@ -1903,7 +1913,7 @@
       ? 'Berdasarkan hasil supervisi yang dilakukan, pelaksanaan Pertemuan Peningkatan Kemampuan Keluarga (P2K2) berjalan dengan baik dan tertib, dengan Pendamping Sosial PKH menjalankan fasilitasi sesuai standar operasional prosedur (SOP) yang berlaku. KPM mampu memahami materi yang diberikan dan menunjukkan antusiasme dan keterlibatan aktif dalam diskusi, yang menunjukkan bahwa kegiatan ini memberikan dampak pada perubahan perilaku serta peningkatan kemampuan keluarga dalam hal '+m+'.'
       : '🔒 Pelaksanaan Pertemuan Peningkatan Kemampuan Keluarga (P2K2) berjalan dengan baik, tertib. KPM mampu memahami materi yang diberikan dan menunjukkan antusiasme dan keterlibatan aktif dalam diskusi, yang menunjukkan bahwa kegiatan ini memberikan dampak pada perubahan perilaku serta peningkatan kemampuan keluarga dalam hal '+m+'.';
   }
-  ['fMateri','fModulLain'].forEach(i => $(i).addEventListener('input', tulisSimpulan));
+  ['fMateri','fModulLain'].forEach(i => { $(i).addEventListener('input', tulisSimpulan); $(i).addEventListener('change', tulisSimpulan); });
   $('fModul').addEventListener('change', tulisSimpulan);
   function kpmBaruDariForm(){
     bukaKpm();
@@ -2357,6 +2367,7 @@
     if (!$('fJamMulai').value || !$('fJamSelesai').value || $('fJamSelesai').value <= $('fJamMulai').value) return salah('Isi jam mulai dan jam selesai dengan benar.');
     if (!v('fTempat')) return salah('Tempat pelaksanaan wajib diisi.');
     if (!modulDipilih()) return salah('Pilih modul.');
+    if (!$('fMateri').value) return salah('Pilih sesi / materi.');
     if (!v('fTemuan')) return salah('Temuan lapangan & tindak lanjut wajib diisi.');
     const sumber = S.svPilih, sl = S.slot['1'], u = S.up['1'];
     if (sl && sl.tolak) return salah('Foto sudah pernah dipakai / sama dengan foto lain. Silakan ganti fotonya.');
@@ -2412,7 +2423,8 @@
       if (!$('fKel').value) return salah('Pilih kelompok.');
       manual = $('fKel').value === '__lain';
       if (manual && !$('fKelLain').value.trim()) return salah('Isi nama kelompok.');
-      if (!modulDipilih()) return salah($('fModul').value === '__lain' ? 'Ketik nama modul.' : 'Pilih modul.');
+      if (!modulDipilih()) return salah('Pilih modul.');
+      if (!$('fMateri').value) return salah('Pilih sesi / materi.');
       if (manual && !['fJmlHadir','fJmlSakit','fJmlIzin','fJmlAlpa'].some(i => +$(i).value > 0)) return salah('Isi jumlah peserta.');
       if (!manual && !kpmKelompok().length) return salah('Kelompok ini belum punya data KPM.');
     }
