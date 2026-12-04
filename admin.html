@@ -319,7 +319,22 @@
   .latar-pil.hidden{display:none}
   .latar-spin{width:14px;height:14px;border:2px solid rgba(255,255,255,.35);border-top-color:#fff;border-radius:50%;animation:latarPutar .8s linear infinite}
   @keyframes latarPutar{to{transform:rotate(360deg)}}
-  </style>
+    .btn-segar{display:flex;align-items:center;gap:6px;background:#fff;border:1px solid #d6dccb;color:#3f5a14;font:600 13px inherit;font-family:inherit;padding:7px 12px;border-radius:999px;box-shadow:0 2px 10px rgba(0,0,0,.08);cursor:pointer}
+  .sudut-atas{position:fixed;top:12px;right:16px;z-index:8500;display:flex;gap:8px;align-items:center}
+  .lampu-server{display:flex;align-items:center;gap:7px;background:#fff;border:1px solid #d6dccb;color:#41483a;font:500 12px inherit;font-family:inherit;padding:8px 12px;border-radius:999px;box-shadow:0 2px 10px rgba(0,0,0,.08);cursor:pointer}
+  .lampu-server i{width:10px;height:10px;border-radius:50%;background:#22c55e;box-shadow:0 0 0 3px rgba(34,197,94,.18)}
+  .lampu-server.kuning i{background:#f59e0b;box-shadow:0 0 0 3px rgba(245,158,11,.22);animation:lampuKedip 1s infinite}
+  .lampu-server.merah{border-color:#fca5a5;color:#b91c1c}
+  .lampu-server.merah i{background:#ef4444;box-shadow:0 0 0 3px rgba(239,68,68,.22)}
+  @keyframes lampuKedip{50%{opacity:.35}}
+  .lampu-modal{position:fixed;inset:0;z-index:9500;background:rgba(15,23,42,.35);display:flex;align-items:center;justify-content:center;padding:16px}
+  .lampu-kotak{background:#fff;border-radius:16px;padding:18px 20px;max-width:640px;width:100%;max-height:80vh;overflow:auto;font-size:13px;box-shadow:0 20px 50px rgba(0,0,0,.25)}
+  .tabel-lampu{width:100%;border-collapse:collapse}.tabel-lampu th,.tabel-lampu td{text-align:left;padding:6px 8px;border-bottom:1px solid #eef0ea;vertical-align:top}
+  @media (max-width:860px){ .sudut-atas{top:auto;bottom:70px;right:12px} }
+  .btn-segar small{font-weight:400;color:#7a8270;font-size:11px;margin-left:4px}
+  .btn-segar:disabled{opacity:.75;cursor:default}
+  .latar-spin.gelap{border-color:rgba(63,90,20,.25);border-top-color:#3f5a14}
+</style>
 </head>
 <body>
 <aside id="sb">
@@ -606,11 +621,50 @@ async function drawLap(ctx,l,X){
   }
   async function latar(teks, fn){ LATAR.n++; LATAR.teks = teks; aturLatar(); try{ return await fn(); } finally { LATAR.n--; aturLatar(); } }
   function muatDiam(teks, fn){ return latar(teks, fn).catch(e => { toast(pesanErr(e), true); throw e; }); }
-  let segarT;
-  function segarkanLatar(){
-    clearTimeout(segarT);
-    segarT = setTimeout(() => { latar('Memperbarui data', async () => { await segarkan(); if (MUAT[A.view]) await MUAT[A.view](true); }).catch(() => {}); }, 300);
+  // ===== Pembaruan data: otomatis tiap 1 menit, setelah proses latar selesai, atau tombol "↻ Muat ulang" — semuanya di latar =====
+  const SEGAR = { perlu:false, jalan:false, terakhir:0 };
+  const VIEW_DATA = ['beranda', 'koreksi', 'rekap', 'supervisi', 'sampah'];
+  function sedangSibukUser(){
+    const p = $('mPanel'); if (p && !p.classList.contains('hidden')) return true;          // panel Edit/Lihat terbuka
+    const f = document.activeElement; return !!(f && /INPUT|SELECT|TEXTAREA/.test(f.tagName) && f.closest('main'));   // sedang mengetik filter
   }
+  async function segarkanSekarang(manual){
+    if (SEGAR.jalan){ SEGAR.perlu = true; return; }
+    SEGAR.jalan = true; SEGAR.perlu = false; aturTombolSegar();
+    try{
+      await latar('Memperbarui data', async () => {
+        if (manual || Date.now() - SEGAR.terakhir > 55000) await segarkan();
+        if (MUAT[A.view]) await MUAT[A.view](true);
+        if (A.view === 'beranda' && typeof BD !== 'undefined' && BD.id){ gambarTarget(); await muatDetail(true); }
+      });
+      SEGAR.terakhir = Date.now();
+      if (manual) toast('✓ Data diperbarui');
+    }catch(e){ if (manual) toast('Gagal memperbarui: '+pesanErr(e), true, 7000); }
+    finally{ SEGAR.jalan = false; aturTombolSegar(); }
+  }
+  /** Dipanggil setelah simpan/setujui: diperbarui sekali saja setelah SEMUA proses latar selesai. */
+  function segarkanLatar(){ SEGAR.perlu = true; }
+  function sudutAtas(){
+    let w = $('sudutAtas');
+    if (!w){ w = document.createElement('div'); w.id = 'sudutAtas'; w.className = 'sudut-atas'; document.body.appendChild(w); }
+    return w;
+  }
+  function aturTombolSegar(){
+    let b = $('btnSegar');
+    if (!b){
+      b = document.createElement('button'); b.id = 'btnSegar'; b.type = 'button'; b.className = 'btn-segar';
+      b.onclick = () => segarkanSekarang(true); sudutAtas().appendChild(b);
+    }
+    const j = SEGAR.terakhir ? new Date(SEGAR.terakhir).toTimeString().slice(0, 5) : '';
+    b.innerHTML = (SEGAR.jalan ? '<span class="latar-spin gelap"></span> Memperbarui…' : '↻ Muat ulang') + (j && !SEGAR.jalan ? '<small>diperbarui '+j+'</small>' : '');
+    b.disabled = SEGAR.jalan;
+  }
+  setInterval(() => {
+    if (!A.init || document.hidden || SEGAR.jalan) return;
+    const latarLain = LATAR.n > 0;
+    if (SEGAR.perlu && !latarLain){ segarkanSekarang(); return; }          // setelah semua simpan/setujui selesai
+    if (!latarLain && VIEW_DATA.includes(A.view) && !sedangSibukUser() && Date.now() - SEGAR.terakhir >= 60000) segarkanSekarang();   // tiap 1 menit
+  }, 1000);
   const tunggu = ms => new Promise(r => setTimeout(r, ms));
   function ambilToken(){ try{ return localStorage.getItem('rhk_token') || sessionStorage.getItem('rhk_token') || ''; }catch(e){ return ''; } }
   function keluar(pesan){
@@ -625,13 +679,13 @@ async function drawLap(ctx,l,X){
     const jeda = [0, 1500, 3000, 6000], baca = BACA_SAJA.test(fn);
     let akhir;
     for (let i = 0; i < jeda.length; i++){
-      if (i){ if (navigator.onLine === false) break; await new Promise(r => setTimeout(r, jeda[i])); }
+      if (i){ if (navigator.onLine === false) break; lampuServer('kuning', fn, akhir); await new Promise(r => setTimeout(r, jeda[i])); }
       const t0 = Date.now(), ab = window.AbortController ? new AbortController() : null;
       const tmr = ab ? setTimeout(() => ab.abort(), baca ? 60000 : 330000) : null;
       try{
         const r = await fetch(API_URL, { method:'POST', headers:{ 'Content-Type':'text/plain;charset=utf-8' }, body: isi, redirect:'follow', signal: ab ? ab.signal : undefined });
         if (!r.ok) throw Object.assign(new Error('Server sedang sibuk ('+r.status+'). Coba lagi sebentar.'), { http: true });
-        try{ return await r.json(); }
+        try{ const j = await r.json(); lampuServer('hijau', fn); return j; }
         catch(e){ throw Object.assign(new Error('Server sedang sibuk. Coba lagi sebentar.'), { http: true }); }
       }catch(e){
         const habisWaktu = e && e.name === 'AbortError', cepat = Date.now() - t0 < 6000;
@@ -640,11 +694,59 @@ async function drawLap(ctx,l,X){
         if (habisWaktu || !(cepat || baca)) break;
       }finally{ if (tmr) clearTimeout(tmr); }
     }
+    lampuServer('merah', fn, akhir);
     throw akhir;
   }
+  // ===== Lampu status server (khusus panel Big Bos) =====
+  const NAMA_FUNGSI = { login:'masuk', adminInit:'buka panel', adminDaftar:'muat daftar laporan', adminRekap:'muat rekap', adminDetailMember:'muat rincian member',
+    adminThumb:'muat foto kecil', adminFoto:'muat foto', adminLaporan:'buka laporan', adminSimpanLaporan:'simpan laporan', adminBahanPdf:'siapkan PDF',
+    adminSimpanPdf:'simpan PDF / setujui', adminSimpanPdfRhk9:'setujui RHK 9', adminAmbilPdf:'unduh PDF', adminSimpanSupervisi:'simpan supervisi' };
+  const LAMPU = { st:'hijau', riwayat:[] };
+  function jenisMasalah(e){
+    const m = pesanErr(e || '');
+    if (navigator.onLine === false) return 'Internet laptop/HP terputus — periksa WiFi atau data.';
+    if (/tidak merespons/i.test(m)) return 'Server Google terlalu lama memproses (lebih dari 1 menit).';
+    if (/sibuk/i.test(m)) return 'Server Google sedang sibuk/menolak sementara.';
+    if (/terhubung/i.test(m)) return 'Server Google menolak sementara (bukan kesalahan kode). Biasanya pulih sendiri.';
+    return 'Error di kode server: ' + m;
+  }
+  function lampuServer(st, fn, e){
+    LAMPU.st = st;
+    if (st !== 'hijau'){
+      LAMPU.riwayat.unshift({ jam: new Date().toTimeString().slice(0, 5), st: st, bagian: NAMA_FUNGSI[fn] || fn, sebab: jenisMasalah(e) });
+      LAMPU.riwayat = LAMPU.riwayat.slice(0, 20);
+    }
+    gambarLampu();
+  }
+  function gambarLampu(){
+    let el = $('lampuServer');
+    if (!el){
+      el = document.createElement('button'); el.id = 'lampuServer'; el.type = 'button'; el.className = 'lampu-server';
+      el.onclick = infoLampu; sudutAtas().insertBefore(el, sudutAtas().firstChild);
+    }
+    const teks = { hijau:'Server lancar', kuning:'Server sibuk — dicoba ulang…', merah:'Gangguan server' }[LAMPU.st];
+    el.className = 'lampu-server ' + LAMPU.st;
+    el.innerHTML = '<i></i>' + teks;
+    el.title = 'Klik untuk melihat catatan gangguan';
+  }
+  function infoLampu(){
+    const r = LAMPU.riwayat;
+    const isi = !r.length ? '<p style="margin:0">✅ Tidak ada gangguan sejak panel dibuka.</p>' :
+      '<table class="tabel-lampu"><thead><tr><th>Jam</th><th>Bagian</th><th>Penyebab</th></tr></thead><tbody>' +
+      r.map(x => '<tr><td>'+x.jam+'</td><td>'+(x.st === 'merah' ? '🔴 ' : '🟡 ')+esc(x.bagian)+'</td><td>'+esc(x.sebab)+'</td></tr>').join('') + '</tbody></table>' +
+      '<p style="font-size:12px;color:#7a8270;margin:10px 0 0">🟡 = ditolak sesaat lalu dicoba ulang otomatis · 🔴 = gagal setelah dicoba ulang. "Error di kode server" → kirim screenshot ini ke pembuat aplikasi.</p>';
+    let m = $('mLampu');
+    if (!m){ m = document.createElement('div'); m.id = 'mLampu'; m.className = 'lampu-modal'; m.onclick = e => { if (e.target === m) m.remove(); }; document.body.appendChild(m); }
+    m.innerHTML = '<div class="lampu-kotak"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><b>Status server</b><button type="button" onclick="document.getElementById(\'mLampu\').remove()" style="border:0;background:none;font-size:20px;cursor:pointer">×</button></div>'+isi+'</div>';
+  }
+  // maks 3 permintaan ke server sekaligus; sisanya antre (Google sering menolak bila banyak di detik yang sama)
+  const ANTRE = { jalan: 0, tunggu: [] };
+  function giliranServer(){ return new Promise(r => { if (ANTRE.jalan < 3){ ANTRE.jalan++; r(); } else ANTRE.tunggu.push(r); }); }
+  function selesaiServer(){ const n = ANTRE.tunggu.shift(); if (n) n(); else ANTRE.jalan--; }
   function api(fn, ...args){
     if (!/^https:\/\/script\.google\.com\/.+\/exec$/.test(API_URL)) return Promise.reject(new Error('Link server belum diisi. Isi API_URL di admin.html dengan link /exec.'));
-    return kirimServer(fn, JSON.stringify({ fn: fn, args: [A.token].concat(args) }))
+    const isi = JSON.stringify({ fn: fn, args: [A.token].concat(args) });
+    return giliranServer().then(() => kirimServer(fn, isi).finally(selesaiServer))
       .then(j => { if (!j || !j.ok) throw new Error((j && j.error) || 'Terjadi kesalahan di server.'); return j.hasil; })
       .catch(err => { if (/SESI_HABIS/.test(pesanErr(err))) keluar('Sesi berakhir'); throw err; });
   }
@@ -693,7 +795,7 @@ async function drawLap(ctx,l,X){
     document.body.classList.remove('buka'); $('tirai').classList.add('hidden');
     try{ history.replaceState(null, '', '#'+v); }catch(e){}
     window.scrollTo(0, 0);
-    if (MUAT[v]) MUAT[v]();
+    if (MUAT[v]){ MUAT[v](); SEGAR.terakhir = Date.now(); aturTombolSegar(); }
   }
   /** Laporan milik Katimkab (RHK sendiri / supervisi) hanya disetujui Big Bos. */
   const milikKatim = l => l.memberId === 'ADMIN' || l.jenis === 'supervisi';
@@ -756,7 +858,7 @@ async function drawLap(ctx,l,X){
     if (BD.id && diam !== true){ gambarTarget(); muatDetail(true); }
     // diperbarui otomatis tiap 1 menit selama Beranda terbuka
     clearInterval(BR.timer);
-    BR.timer = setInterval(() => { if (A.view === 'beranda' && !document.hidden) MUAT.beranda(true).then(() => { if (BD.id){ gambarTarget(); muatDetail(true); } }); else clearInterval(BR.timer); }, 60000);
+    SEGAR.terakhir = Date.now(); aturTombolSegar();
   };
   $('bBulan').addEventListener('change', () => { MUAT.beranda(); if (BD.id){ $('bdBulan').value = $('bBulan').value; $('bdTgl').value = ''; muatDetail(); } });
   // ---- klik nama member → Rekap Target + kalender + tabel laporan (Edit / Setujui langsung dari Beranda) ----
@@ -2363,7 +2465,7 @@ async function drawLap(ctx,l,X){
       A.init = await api('adminInit');
     }catch(e){ loader(false); document.body.innerHTML = '<div style="padding:40px;font-family:sans-serif"><h3>Tidak bisa membuka panel admin</h3><p>'+esc(pesanErr(e))+'</p><p>Server Google kadang menolak sesaat. Tunggu beberapa detik lalu tekan Coba lagi.</p><p><button onclick="location.reload()" style="padding:10px 22px;border-radius:10px;border:0;background:#6b8e23;color:#fff;font-weight:600;cursor:pointer">↻ Coba lagi</button> &nbsp; <a href="index.html">Kembali</a></p></div>'; return; }
     loader(false);
-    aturPeran(); aturBadge(); isiProfil();
+    aturPeran(); aturBadge(); isiProfil(); SEGAR.terakhir = Date.now(); aturTombolSegar(); gambarLampu();
     siapkanPromo().then(aturDiam);   // promosi setelah 2 menit tanpa aktivitas
     const awal = location.hash.slice(1);
     buka(MUAT[awal] ? awal : (A.init.jumlah.menunggu ? 'koreksi' : 'beranda'));

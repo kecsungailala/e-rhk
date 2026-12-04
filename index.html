@@ -2373,7 +2373,7 @@
     }
   }
 
-  const salahJaringan = m => /terhubung|internet|Failed to fetch|NetworkError|jaringan/i.test(m || '');
+  const salahJaringan = m => /terhubung|internet|Failed to fetch|NetworkError|jaringan|sibuk|merespons/i.test(m || '');   // server sibuk sesaat → tetap di antrean, dikirim ulang otomatis
 
   /** Supervisi P2K2 oleh Katimkab — seperti laporan biasa: masuk antrean HP, terkirim di latar (tanpa sinyal → saat ada sinyal). */
   async function kirimSupervisi(salah){
