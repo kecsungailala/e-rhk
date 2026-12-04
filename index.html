@@ -1012,6 +1012,31 @@
   const API_URL = 'https://script.google.com/macros/s/AKfycbxG8HrBSl5V_6hzD0WrYLPGN1zxvM0LuraIr27_hPVsah4_SEN9GEUMsRjM8UeV8rZ5/exec';   // link /exec dari Deploy Apps Script E-RHK
   const MODE_GITHUB = !(window.google && google.script && google.script.run);
 
+
+  // Panggil server: batas waktu + coba ulang otomatis bila Google menolak sesaat (Gagal 0 dtk / sibuk).
+  // Coba ulang hanya untuk permintaan baca, atau bila ditolak cepat (< 6 dtk = kode server belum sempat jalan).
+  const BACA_SAJA = /^(login|memberMulai|memberInit|riwayat|info|media|cek|muat|ambil|admin(Init|Daftar|Rekap|Detail|Thumb|Laporan|Bahan|AmbilPdf|Sumber))/i;
+  async function kirimServer(fn, isi){
+    const jeda = [0, 1500, 3000, 6000], baca = BACA_SAJA.test(fn);
+    let akhir;
+    for (let i = 0; i < jeda.length; i++){
+      if (i){ if (navigator.onLine === false) break; await new Promise(r => setTimeout(r, jeda[i])); }
+      const t0 = Date.now(), ab = window.AbortController ? new AbortController() : null;
+      const tmr = ab ? setTimeout(() => ab.abort(), baca ? 60000 : 330000) : null;
+      try{
+        const r = await fetch(API_URL, { method:'POST', headers:{ 'Content-Type':'text/plain;charset=utf-8' }, body: isi, redirect:'follow', signal: ab ? ab.signal : undefined });
+        if (!r.ok) throw Object.assign(new Error('Server sedang sibuk ('+r.status+'). Coba lagi sebentar.'), { http: true });
+        try{ return await r.json(); }
+        catch(e){ throw Object.assign(new Error('Server sedang sibuk. Coba lagi sebentar.'), { http: true }); }
+      }catch(e){
+        const habisWaktu = e && e.name === 'AbortError', cepat = Date.now() - t0 < 6000;
+        akhir = habisWaktu ? new Error('Server tidak merespons. Coba lagi sebentar.')
+              : (e && e.http) ? e : new Error('Tidak bisa terhubung ke server. Periksa koneksi internet, lalu coba lagi.');
+        if (habisWaktu || !(cepat || baca)) break;
+      }finally{ if (tmr) clearTimeout(tmr); }
+    }
+    throw akhir;
+  }
   function api(fn, ...args){
     const gagal = err => {
       if (pesanErr(err).indexOf('SESI_HABIS') > -1) logout('Sesi berakhir. Silakan Log-in lagi.');
@@ -1024,14 +1049,7 @@
     }
     if (!/^https:\/\/script\.google\.com\/.+\/exec$/.test(API_URL))
       return Promise.reject(new Error('Link server belum diisi. Admin: isi API_URL di index.html dengan link /exec.'));
-    return fetch(API_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },   // tanpa preflight CORS
-      body: JSON.stringify({ fn: fn, args: args }),
-      redirect: 'follow'
-    })
-      .catch(() => { throw new Error('Tidak bisa terhubung ke server. Periksa koneksi internet Anda.'); })
-      .then(r => { if (!r.ok) throw new Error('Server sedang bermasalah ('+r.status+'). Coba lagi sebentar.'); return r.json(); })
+    return kirimServer(fn, JSON.stringify({ fn: fn, args: args }))
       .then(j => { if (!j || !j.ok) throw new Error((j && j.error) || 'Terjadi kesalahan di server.'); return j.hasil; })
       .catch(gagal);
   }

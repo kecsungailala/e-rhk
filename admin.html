@@ -617,11 +617,34 @@ async function drawLap(ctx,l,X){
     try{ localStorage.removeItem('rhk_token'); sessionStorage.removeItem('rhk_token'); if (!pesan) sessionStorage.setItem('erhk_promo_keluar', '1'); }catch(e){}
     location.href = 'index.html' + (pesan ? '#' + encodeURIComponent(pesan) : '');
   }
+
+  // Panggil server: batas waktu + coba ulang otomatis bila Google menolak sesaat (Gagal 0 dtk / sibuk).
+  // Coba ulang hanya untuk permintaan baca, atau bila ditolak cepat (< 6 dtk = kode server belum sempat jalan).
+  const BACA_SAJA = /^(login|memberMulai|memberInit|riwayat|info|media|cek|muat|ambil|admin(Init|Daftar|Rekap|Detail|Thumb|Laporan|Bahan|AmbilPdf|Sumber))/i;
+  async function kirimServer(fn, isi){
+    const jeda = [0, 1500, 3000, 6000], baca = BACA_SAJA.test(fn);
+    let akhir;
+    for (let i = 0; i < jeda.length; i++){
+      if (i){ if (navigator.onLine === false) break; await new Promise(r => setTimeout(r, jeda[i])); }
+      const t0 = Date.now(), ab = window.AbortController ? new AbortController() : null;
+      const tmr = ab ? setTimeout(() => ab.abort(), baca ? 60000 : 330000) : null;
+      try{
+        const r = await fetch(API_URL, { method:'POST', headers:{ 'Content-Type':'text/plain;charset=utf-8' }, body: isi, redirect:'follow', signal: ab ? ab.signal : undefined });
+        if (!r.ok) throw Object.assign(new Error('Server sedang sibuk ('+r.status+'). Coba lagi sebentar.'), { http: true });
+        try{ return await r.json(); }
+        catch(e){ throw Object.assign(new Error('Server sedang sibuk. Coba lagi sebentar.'), { http: true }); }
+      }catch(e){
+        const habisWaktu = e && e.name === 'AbortError', cepat = Date.now() - t0 < 6000;
+        akhir = habisWaktu ? new Error('Server tidak merespons. Coba lagi sebentar.')
+              : (e && e.http) ? e : new Error('Tidak bisa terhubung ke server. Periksa koneksi internet, lalu coba lagi.');
+        if (habisWaktu || !(cepat || baca)) break;
+      }finally{ if (tmr) clearTimeout(tmr); }
+    }
+    throw akhir;
+  }
   function api(fn, ...args){
     if (!/^https:\/\/script\.google\.com\/.+\/exec$/.test(API_URL)) return Promise.reject(new Error('Link server belum diisi. Isi API_URL di admin.html dengan link /exec.'));
-    return fetch(API_URL, { method:'POST', headers:{ 'Content-Type':'text/plain;charset=utf-8' }, body: JSON.stringify({ fn: fn, args: [A.token].concat(args) }), redirect:'follow' })
-      .catch(() => { throw new Error('Tidak bisa terhubung ke server. Periksa koneksi internet.'); })
-      .then(r => { if (!r.ok) throw new Error('Server sedang bermasalah ('+r.status+').'); return r.json(); })
+    return kirimServer(fn, JSON.stringify({ fn: fn, args: [A.token].concat(args) }))
       .then(j => { if (!j || !j.ok) throw new Error((j && j.error) || 'Terjadi kesalahan di server.'); return j.hasil; })
       .catch(err => { if (/SESI_HABIS/.test(pesanErr(err))) keluar('Sesi berakhir'); throw err; });
   }
@@ -2338,7 +2361,7 @@ async function drawLap(ctx,l,X){
       // satu pintu: panel admin khusus Big Bos — Katimkab & pendamping memakai halaman member (token tetap tersimpan)
       if (r.role !== 'superadmin'){ location.replace('index.html'); return; }
       A.init = await api('adminInit');
-    }catch(e){ loader(false); document.body.innerHTML = '<div style="padding:40px;font-family:sans-serif"><h3>Tidak bisa membuka panel admin</h3><p>'+esc(pesanErr(e))+'</p><p><a href="index.html">Kembali</a></p></div>'; return; }
+    }catch(e){ loader(false); document.body.innerHTML = '<div style="padding:40px;font-family:sans-serif"><h3>Tidak bisa membuka panel admin</h3><p>'+esc(pesanErr(e))+'</p><p>Server Google kadang menolak sesaat. Tunggu beberapa detik lalu tekan Coba lagi.</p><p><button onclick="location.reload()" style="padding:10px 22px;border-radius:10px;border:0;background:#6b8e23;color:#fff;font-weight:600;cursor:pointer">↻ Coba lagi</button> &nbsp; <a href="index.html">Kembali</a></p></div>'; return; }
     loader(false);
     aturPeran(); aturBadge(); isiProfil();
     siapkanPromo().then(aturDiam);   // promosi setelah 2 menit tanpa aktivitas
