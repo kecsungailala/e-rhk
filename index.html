@@ -1204,10 +1204,16 @@
     $('pOffline').innerHTML = offline ? '<div class="alert kuning"><b>📴 Sedang offline</b>Data yang tampil adalah salinan terakhir di HP ini. Laporan baru tetap bisa diisi dan akan terkirim otomatis saat ada sinyal.</div>' : '';
     renderAntrean();
   }
+  // aplikasi dibuka lagi di hari yang berbeda → perbarui data di latar (tanggal, kalender, rekap)
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && S.token && S.dash && S.init && S.init.hariIni && S.init.hariIni < hariIniStr() && navigator.onLine !== false) muatDashboard(true).catch(() => {});
+  });
   function susunDash(r){
     const i = S.init;
     S.dash = {
-      nama: i.member.nama, nip: i.member.nip, ultah: i.ultah, hariIni: i.hariIni, bulanIni: i.bulanIni,
+      // hari ini = yang terbaru antara data server dan jam HP (data server bisa salinan lama bila aplikasi dibiarkan terbuka/offline berhari-hari)
+      nama: i.member.nama, nip: i.member.nip, ultah: i.ultah,
+      hariIni: [i.hariIni || '', hariIniStr()].sort().pop(), bulanIni: [i.bulanIni || '', bulanSekarang()].sort().pop(),
       rhkList: i.rhk.map(t => t.rhk), mulai: i.member.dibuat || '',
       bulan: r.bulan, rekap: r.rekap, kalender: r.kalender, laporan: r.laporan.map(bentukLap)
     };
