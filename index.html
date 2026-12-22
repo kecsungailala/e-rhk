@@ -2135,7 +2135,7 @@
         '<div class="pilih-foto"><button type="button" class="btn putih" onclick="pilihFoto(\''+k+'\',\'kamera\')">📷 Kamera</button>'+
         '<button type="button" class="btn putih" onclick="pilihFoto(\''+k+'\',\'galeri\')">🖼️ Galeri</button></div>'+
         '<input type="file" id="fKamera'+k+'" accept="image/*" capture="environment" class="hidden">'+
-        '<input type="file" id="fGaleri'+k+'" accept="image/*" class="hidden">'+
+        '<input type="file" id="fGaleri'+k+'" accept="image/*,application/octet-stream" class="hidden">'+
         '<div class="info-foto" id="fFoto'+k+'Teks"></div><div class="preview" id="fPrev'+k+'"></div>'+
         '<input type="hidden" id="fKetFoto'+k+'" value="'+esc(ketLama[i-1] || '')+'">';
       $('fFotoSlot').appendChild(el);

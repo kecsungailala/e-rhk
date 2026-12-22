@@ -330,7 +330,7 @@
   .lampu-modal{position:fixed;inset:0;z-index:9500;background:rgba(15,23,42,.35);display:flex;align-items:center;justify-content:center;padding:16px}
   .lampu-kotak{background:#fff;border-radius:16px;padding:18px 20px;max-width:640px;width:100%;max-height:80vh;overflow:auto;font-size:13px;box-shadow:0 20px 50px rgba(0,0,0,.25)}
   .tabel-lampu{width:100%;border-collapse:collapse}.tabel-lampu th,.tabel-lampu td{text-align:left;padding:6px 8px;border-bottom:1px solid #eef0ea;vertical-align:top}
-  @media (max-width:860px){ .sudut-atas{top:auto;bottom:70px;right:12px} }
+  @media (max-width:860px){ .sudut-atas{top:8px;right:10px;gap:6px} .sudut-atas .btn-segar small{display:none} .lampu-server,.btn-segar{padding:6px 10px;font-size:12px} }
   .btn-segar small{font-weight:400;color:#7a8270;font-size:11px;margin-left:4px}
   .btn-segar:disabled{opacity:.75;cursor:default}
   .latar-spin.gelap{border-color:rgba(63,90,20,.25);border-top-color:#3f5a14}
@@ -628,14 +628,26 @@ async function drawLap(ctx,l,X){
     const p = $('mPanel'); if (p && !p.classList.contains('hidden')) return true;          // panel Edit/Lihat terbuka
     const f = document.activeElement; return !!(f && /INPUT|SELECT|TEXTAREA/.test(f.tagName) && f.closest('main'));   // sedang mengetik filter
   }
+  function simpanGulir(){
+    const daftar = [[document.scrollingElement || document.documentElement, null]];
+    document.querySelectorAll('main *').forEach(el => { if (el.scrollTop > 0 || el.scrollLeft > 0) daftar.push([el, el.id || null]); });
+    return daftar.map(([el, id]) => ({ el, id, t: el.scrollTop, l: el.scrollLeft, sel: id ? null : jalurEl(el) }));
+  }
+  function jalurEl(el){ const p = []; while (el && el.parentElement && el.tagName !== 'MAIN'){ p.unshift([].indexOf.call(el.parentElement.children, el)); el = el.parentElement; } return p; }
+  function dariJalur(p){ let el = document.querySelector('main'); for (const i of p){ if (!el) return null; el = el.children[i]; } return el; }
+  function pulihkanGulir(g){
+    g.forEach(x => { const el = document.contains(x.el) ? x.el : (x.id ? $(x.id) : dariJalur(x.sel || [])); if (el){ el.scrollTop = x.t; el.scrollLeft = x.l; } });
+  }
   async function segarkanSekarang(manual){
     if (SEGAR.jalan){ SEGAR.perlu = true; return; }
     SEGAR.jalan = true; SEGAR.perlu = false; aturTombolSegar();
     try{
       await latar('Memperbarui data', async () => {
         if (manual || Date.now() - SEGAR.terakhir > 55000) await segarkan();
-        if (MUAT[A.view]) await MUAT[A.view](true);
-        if (A.view === 'beranda' && typeof BD !== 'undefined' && BD.id){ gambarTarget(); await muatDetail(true); }
+        const v = A.view, gulir = simpanGulir();
+        if (MUAT[v]) await MUAT[v](true);
+        if (v === 'beranda' && typeof BD !== 'undefined' && BD.id){ gambarTarget(); await muatDetail(true); }
+        if (A.view === v) pulihkanGulir(gulir);
       });
       SEGAR.terakhir = Date.now();
       if (manual) toast('✓ Data diperbarui');
@@ -1429,7 +1441,7 @@ async function drawLap(ctx,l,X){
     try{ r = await latar(lalSetujui ? 'Menyimpan & menyetujui' : 'Menyimpan perubahan', () => api('adminSimpanLaporan', d)); }
     catch(e){ (A.draf = A.draf || {})[l.id] = draf; toast('✗ Gagal menyimpan "'+(l.judul || '').slice(0, 40)+'": '+pesanErr(e)+' — buka Edit lagi, isian tadi masih ada.', true, 9000); return; }
     if (A.draf) delete A.draf[l.id];
-    if (lalSetujui || r.perluPdf){ await setujui([idSetuju(l)], r.perluPdf && !lalSetujui); return; }
+    if (lalSetujui || r.perluPdf){ await setujui([idSetuju(l)], r.perluPdf && !lalSetujui, true); return; }
     toast('✓ Perubahan disimpan: '+(l.judul || '').slice(0, 50)); segarkanLatar();
   }
   /** Isian edit yang gagal tersimpan di latar dipasang lagi saat Edit dibuka. */
@@ -1677,7 +1689,7 @@ async function drawLap(ctx,l,X){
     return { bytes: bytes, nama: b.nama };
   }
   /** Setujui (atau buat ulang PDF): susun PDF di browser → unggah ke folder Drive member. */
-  async function setujui(ids, buatUlang){
+  async function setujui(ids, buatUlang, dariLatar){
     // entri RHK 9 yang dipilih satu per satu → disetujui sebagai satu laporan gabungan per member per bulan
     ids = [...new Set(ids.map(id => (A.cache && Object.values(A.cache).flat().find(l => l && l.id === id && isRhk9(l))) ? kunciRhk9(Object.values(A.cache).flat().find(l => l.id === id)) : id))];
     if (!ids.length) return;
@@ -1687,10 +1699,9 @@ async function drawLap(ctx,l,X){
     ids = ids.filter(id => !LATAR.ids.has(id));
     if (!ids.length){ toast('Laporan ini sedang diproses di latar belakang.'); return; }
     ids.forEach(id => LATAR.ids.add(id));
-    if (A.pilih[A.view]) A.pilih[A.view].clear();
-    tutupPanel();
+    if (!dariLatar){ if (A.pilih[A.view]) A.pilih[A.view].clear(); tutupPanel(); }   // dari latar: panel/centang yang sedang dikerjakan Big Bos tidak diganggu
     toast('⏳ '+(buatUlang ? 'Membuat ulang PDF' : 'Menyetujui')+(ids.length > 1 ? ' '+ids.length+' laporan' : '')+' di latar belakang — silakan lanjut kerja lain'+(sibuk.length ? ' ('+sibuk.length+' sudah diproses)' : ''));
-    if (MUAT[A.view]) MUAT[A.view](true);
+    if (!dariLatar && MUAT[A.view] && A.view !== 'beranda') segarkanLatar();
     const gagal = [];
     try{
       for (let i = 0; i < ids.length; i++){
